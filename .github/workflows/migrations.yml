@@ -69,3 +69,9 @@ jobs:
       # just the absence of an error.
       - name: Verify the resulting schema
         run: supabase db query --local --file supabase/ci/verify-schema.sql
+
+      # RLS on every table, search_path on every SECURITY DEFINER
+      # function, no anon EXECUTE on definer RPCs, no RLS-bypassing
+      # views. Checked against the catalog, not the migration text.
+      - name: Verify security properties
+        run: supabase db query --local --file supabase/ci/verify-security.sql

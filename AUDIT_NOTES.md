@@ -6,50 +6,50 @@
 
 ## Summary
 
-| Area | Result |
-|---|---|
-| Published security advisories (12) | All fixed upstream. Each fix commit is in this branch. |
-| Row-level security (37 tables in `public`) | Enabled on every table. Two tables are service-role only by design. |
-| `SECURITY DEFINER` functions (28: 23 callable, 5 triggers) | All set `search_path = public`. No exploitable gap found. There are defense-in-depth gaps (findings D1 and D2). |
-| SSRF guard | Used at every outbound fetch whose URL a user can set, with `redirect: 'manual'` and timeouts. |
-| Meta webhook signature | HMAC-SHA256 compared in constant time. Supports rotating secrets. |
-| Token encryption | AES-256-GCM, with decrypt-only support for legacy CBC. |
-| Node APIs on Workers | Everything the server code imports works under `nodejs_compat`, tested in local workerd. No port is needed. |
-| Real Workers blockers | Background work after the response (`after()`), the 300 s broadcast resume, `output: "standalone"`, `next/image`, and `middleware.ts` |
+| Area                                                       | Result                                                                                                                                |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Published security advisories (12)                         | All fixed upstream. Each fix commit is in this branch.                                                                                |
+| Row-level security (37 tables in `public`)                 | Enabled on every table. Two tables are service-role only by design.                                                                   |
+| `SECURITY DEFINER` functions (28: 23 callable, 5 triggers) | All set `search_path = public`. No exploitable gap found. There are defense-in-depth gaps (findings D1 and D2).                       |
+| SSRF guard                                                 | Used at every outbound fetch whose URL a user can set, with `redirect: 'manual'` and timeouts.                                        |
+| Meta webhook signature                                     | HMAC-SHA256 compared in constant time. Supports rotating secrets.                                                                     |
+| Token encryption                                           | AES-256-GCM, with decrypt-only support for legacy CBC.                                                                                |
+| Node APIs on Workers                                       | Everything the server code imports works under `nodejs_compat`, tested in local workerd. No port is needed.                           |
+| Real Workers blockers                                      | Background work after the response (`after()`), the 300 s broadcast resume, `output: "standalone"`, `next/image`, and `middleware.ts` |
 
 ## 1. Published security advisories
 
 Each advisory's patch commit was checked with `git merge-base --is-ancestor <sha> HEAD`. I also re-read the code where the last column says so.
 
-| Advisory | Severity | Issue | Fix commit | Present | What I re-checked |
-|---|---|---|---|---|---|
-| GHSA-8jqh-598v-rfxc / **CVE-2026-67530** | high | SSRF through the automation `send_webhook` step | `23838a9` | yes | `lib/automations/engine.ts:~967`: `isDeliverableUrl` runs first, then `redirect:'manual'` and a 10 s timeout |
-| GHSA-34q7-fv77-625j / CVE-2026-77239 | high | Service-role routes had no role check (flows, automations) | `03e851b` | yes | Every write route in `app/api/flows/**` and `app/api/automations/**` calls a role check |
-| GHSA-fg5p-2qc3-jmxr / **CVE-2026-77240** | critical | `profiles` UPDATE policy; `SECURITY DEFINER` bypasses | `e01f7ed` | yes | Trigger `enforce_profile_privilege_columns` (034, rewritten in 055) blocks `authenticated` from changing `account_role`/`account_id`, and blocks direct profile inserts. See section 2 |
-| GHSA-xvrq-88hg-44q6 | critical | A removed member kept access to automations | `5d1619b` | yes | `automations/[id]/route.ts` matches on `account_id` and calls `requireRole('agent')` |
-| GHSA-m4fx-g6pr-hrw8 | high | Messages injected into another account's conversations; template edits without permission | `c87a3e7` | yes | `automations/meta-send.ts` scopes the conversation update with `.eq('account_id', …)` |
-| GHSA-hxp9-37p2-rvxv | high | A viewer could send broadcasts | `c87a3e7` | yes | `whatsapp/broadcast/route.ts` has a role gate |
-| GHSA-m4cp-pqxq-x9f7 | high | SSRF bypass with IPv4-mapped IPv6 addresses | `4881110` | yes | `ssrf.ts` parses addresses byte by byte |
-| GHSA-q4p6-pj4g-26xx | high | SSRF bypass with 6to4, NAT64 and Teredo addresses | `4881110` | yes | Same as above |
-| GHSA-6fr5-pxw7-r3xw | medium | SSRF through a template's image header | `840089f` | yes | `template-header-handle.ts` guards the URL, with manual redirects |
-| GHSA-338g-rch4-mrjc | high | Anyone could list storage buckets | `3f2db49` | yes | Migration 043 swaps the public SELECT policies for ones scoped to members |
-| GHSA-3xcm-m99v-7h3r | medium | Anonymous callers could run internal definer functions | `3f2db49` | yes | Migrations 044 and 053 revoke anon and authenticated access |
-| GHSA-8wxh-rv3x-hxvm | medium | Shared caches stored authenticated HTML | `fd846d1` | yes | Page responses send `private, no-store`; `/api/*` sends `no-store` |
+| Advisory                                 | Severity | Issue                                                                                     | Fix commit | Present | What I re-checked                                                                                                                                                                      |
+| ---------------------------------------- | -------- | ----------------------------------------------------------------------------------------- | ---------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GHSA-8jqh-598v-rfxc / **CVE-2026-67530** | high     | SSRF through the automation `send_webhook` step                                           | `23838a9`  | yes     | `lib/automations/engine.ts:~967`: `isDeliverableUrl` runs first, then `redirect:'manual'` and a 10 s timeout                                                                           |
+| GHSA-34q7-fv77-625j / CVE-2026-77239     | high     | Service-role routes had no role check (flows, automations)                                | `03e851b`  | yes     | Every write route in `app/api/flows/**` and `app/api/automations/**` calls a role check                                                                                                |
+| GHSA-fg5p-2qc3-jmxr / **CVE-2026-77240** | critical | `profiles` UPDATE policy; `SECURITY DEFINER` bypasses                                     | `e01f7ed`  | yes     | Trigger `enforce_profile_privilege_columns` (034, rewritten in 055) blocks `authenticated` from changing `account_role`/`account_id`, and blocks direct profile inserts. See section 2 |
+| GHSA-xvrq-88hg-44q6                      | critical | A removed member kept access to automations                                               | `5d1619b`  | yes     | `automations/[id]/route.ts` matches on `account_id` and calls `requireRole('agent')`                                                                                                   |
+| GHSA-m4fx-g6pr-hrw8                      | high     | Messages injected into another account's conversations; template edits without permission | `c87a3e7`  | yes     | `automations/meta-send.ts` scopes the conversation update with `.eq('account_id', …)`                                                                                                  |
+| GHSA-hxp9-37p2-rvxv                      | high     | A viewer could send broadcasts                                                            | `c87a3e7`  | yes     | `whatsapp/broadcast/route.ts` has a role gate                                                                                                                                          |
+| GHSA-m4cp-pqxq-x9f7                      | high     | SSRF bypass with IPv4-mapped IPv6 addresses                                               | `4881110`  | yes     | `ssrf.ts` parses addresses byte by byte                                                                                                                                                |
+| GHSA-q4p6-pj4g-26xx                      | high     | SSRF bypass with 6to4, NAT64 and Teredo addresses                                         | `4881110`  | yes     | Same as above                                                                                                                                                                          |
+| GHSA-6fr5-pxw7-r3xw                      | medium   | SSRF through a template's image header                                                    | `840089f`  | yes     | `template-header-handle.ts` guards the URL, with manual redirects                                                                                                                      |
+| GHSA-338g-rch4-mrjc                      | high     | Anyone could list storage buckets                                                         | `3f2db49`  | yes     | Migration 043 swaps the public SELECT policies for ones scoped to members                                                                                                              |
+| GHSA-3xcm-m99v-7h3r                      | medium   | Anonymous callers could run internal definer functions                                    | `3f2db49`  | yes     | Migrations 044 and 053 revoke anon and authenticated access                                                                                                                            |
+| GHSA-8wxh-rv3x-hxvm                      | medium   | Shared caches stored authenticated HTML                                                   | `fd846d1`  | yes     | Page responses send `private, no-store`; `/api/*` sends `no-store`                                                                                                                     |
 
 The blueprint's "≤ 0.7.0" applies only to the three advisories with CVE numbers. Some of the others were confirmed against v0.8.0 and fixed after it. All of them are fixed at this commit.
 
 ### Every outbound `fetch` on the server
 
-| Call site | Who controls the URL | SSRF guard | `redirect:'manual'` | Timeout |
-|---|---|---|---|---|
-| `lib/automations/engine.ts` `send_webhook` | account admin | yes | yes | 10 s |
-| `lib/webhooks/deliver.ts` | admin with `webhooks:manage` | yes | yes | yes |
-| `lib/whatsapp/template-header-handle.ts` | any member | yes | yes | 10 s |
-| `lib/ai/providers/openai-compatible.ts` | admin (custom base URL) | yes | yes | — |
-| `lib/ai/providers/{openai,anthropic}.ts`, `embeddings.ts` | fixed URL | n/a | n/a | — |
-| `lib/whatsapp/meta-api.ts` (15 sites) | fixed Graph API URL | n/a | n/a | — |
-| `meta-api.ts:~1252` media download | URL returned by the Graph API | none | no | — |
-| `whatsapp/templates/sync/route.ts:182` paging | `paging.next` returned by the Graph API | none | no | — |
+| Call site                                                 | Who controls the URL                    | SSRF guard | `redirect:'manual'` | Timeout |
+| --------------------------------------------------------- | --------------------------------------- | ---------- | ------------------- | ------- |
+| `lib/automations/engine.ts` `send_webhook`                | account admin                           | yes        | yes                 | 10 s    |
+| `lib/webhooks/deliver.ts`                                 | admin with `webhooks:manage`            | yes        | yes                 | yes     |
+| `lib/whatsapp/template-header-handle.ts`                  | any member                              | yes        | yes                 | 10 s    |
+| `lib/ai/providers/openai-compatible.ts`                   | admin (custom base URL)                 | yes        | yes                 | —       |
+| `lib/ai/providers/{openai,anthropic}.ts`, `embeddings.ts` | fixed URL                               | n/a        | n/a                 | —       |
+| `lib/whatsapp/meta-api.ts` (15 sites)                     | fixed Graph API URL                     | n/a        | n/a                 | —       |
+| `meta-api.ts:~1252` media download                        | URL returned by the Graph API           | none       | no                  | —       |
+| `whatsapp/templates/sync/route.ts:182` paging             | `paging.next` returned by the Graph API | none       | no                  | —       |
 
 **I1 (informational).** The media download and template-sync paging send the WABA bearer token to whatever URL the Graph API returns. Today that is always a Meta CDN host. A host allowlist (`*.fbsbx.com`, `*.fbcdn.net`, `*.whatsapp.net`) would be cheap protection if that ever changes. Low priority.
 
@@ -72,6 +72,7 @@ I replayed all 60 migrations statically, in order. The scripts compute the final
   - **`peek_invitation`:** anonymous access is intended (it previews an invitation link). It reads by token.
 
 **D1 (defense-in-depth, recommended).** Supabase's default privileges grant EXECUTE to `anon` explicitly, so `REVOKE … FROM PUBLIC` alone leaves anonymous callers able to run a function. GHSA-3xcm describes the same mechanism. Five authenticated-only functions only revoke `PUBLIC`, or have no revoke at all:
+
 - `redeem_invitation`
 - `remove_account_member`
 - `set_member_role`
@@ -96,14 +97,14 @@ The blueprint asks to move all of this to Web Crypto (`crypto.subtle`). That isn
 
 Every Node built-in the server code imports:
 
-| Module | Used in | Works under `nodejs_compat`? |
-|---|---|---|
-| `node:crypto` `timingSafeEqual`, `createHash`, `createHmac`, `randomBytes`, `randomUUID` | cron routes, api-keys, invitations, webhook signing and endpoints | yes |
-| `node:crypto` `createCipheriv`/`createDecipheriv` with aes-256-gcm | `encryption.ts` | yes, round-trip passes |
-| `node:crypto` aes-256-cbc decrypt in the repo's style (`update(hex,'hex','utf8')`) | `encryption.ts` (legacy) | yes, decrypts a ciphertext made by Node 24 |
-| `node:net` `isIP` | `ssrf.ts` | yes |
-| `node:dns/promises` `lookup` | `ssrf.ts` | yes locally; per the docs it resolves over DoH (confirm in production, see below) |
-| `Buffer` | 9 files | yes |
+| Module                                                                                   | Used in                                                           | Works under `nodejs_compat`?                                                      |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `node:crypto` `timingSafeEqual`, `createHash`, `createHmac`, `randomBytes`, `randomUUID` | cron routes, api-keys, invitations, webhook signing and endpoints | yes                                                                               |
+| `node:crypto` `createCipheriv`/`createDecipheriv` with aes-256-gcm                       | `encryption.ts`                                                   | yes, round-trip passes                                                            |
+| `node:crypto` aes-256-cbc decrypt in the repo's style (`update(hex,'hex','utf8')`)       | `encryption.ts` (legacy)                                          | yes, decrypts a ciphertext made by Node 24                                        |
+| `node:net` `isIP`                                                                        | `ssrf.ts`                                                         | yes                                                                               |
+| `node:dns/promises` `lookup`                                                             | `ssrf.ts`                                                         | yes locally; per the docs it resolves over DoH (confirm in production, see below) |
+| `Buffer`                                                                                 | 9 files                                                           | yes                                                                               |
 
 **How I tested:** a throwaway Worker with `compatibility_date: 2026-12-01` and `nodejs_compat`, run in local workerd through `wrangler dev` (wrangler 4.171.0). Nothing was deployed. Cloudflare's [`node:dns` docs](https://developers.cloudflare.com/workers/runtime-apis/nodejs/dns/) say every function except `lookupService` is implemented, over DoH to 1.1.1.1, and that each lookup counts as a subrequest. An older changelog listed `lookup` as unimplemented, but it passed locally. Milestone 3 should re-run the probe from a preview deployment to confirm `lookup` works in production.
 
@@ -126,11 +127,11 @@ My first legacy-CBC test failed. That was my test: it called `update()` with no 
 
 ## 5. Recommended actions before or alongside Milestone 2
 
-| # | Action | Type |
-|---|---|---|
-| D1 | New migration: `REVOKE EXECUTE … FROM anon` on the 5 authenticated-only definer functions | migration |
-| D2 | Explicit auth check inside `replace_flow_graph` | migration |
-| D3 | `supabase/ci/verify-security.sql` catalog assertions in the existing migrations CI job | CI |
-| I1 | Host allowlist for Meta media downloads | small code change |
-| — | Keep `node:crypto`; don't port to Web Crypto | decision |
-| — | Replace `after()` with Queues for the webhook and broadcasts | Milestone 3/4 |
+| #   | Action                                                                                    | Type              |
+| --- | ----------------------------------------------------------------------------------------- | ----------------- |
+| D1  | New migration: `REVOKE EXECUTE … FROM anon` on the 5 authenticated-only definer functions | migration         |
+| D2  | Explicit auth check inside `replace_flow_graph`                                           | migration         |
+| D3  | `supabase/ci/verify-security.sql` catalog assertions in the existing migrations CI job    | CI                |
+| I1  | Host allowlist for Meta media downloads                                                   | small code change |
+| —   | Keep `node:crypto`; don't port to Web Crypto                                              | decision          |
+| —   | Replace `after()` with Queues for the webhook and broadcasts                              | Milestone 3/4     |
